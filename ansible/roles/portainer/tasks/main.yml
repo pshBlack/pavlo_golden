@@ -1,0 +1,23 @@
+- name: Create Portainer named volume
+  command: docker volume create portainer_data
+  args:
+    creates: /var/lib/docker/volumes/portainer_data
+
+- name: Check for an existing Portainer container
+  command: docker ps -aq -f name=^portainer$
+  register: portainer_container
+  changed_when: false
+
+# portainer/portainer-ce is a multi-arch image, so the same tag works on
+# both amd64 and arm64 builds. No preset admin credentials are baked in —
+# the first person to open :9443 completes initial admin setup.
+- name: Run Portainer CE container
+  command: >
+    docker run -d
+    -p 9443:9443
+    --name portainer
+    --restart=always
+    -v /var/run/docker.sock:/var/run/docker.sock
+    -v portainer_data:/data
+    portainer/portainer-ce:lts
+  when: portainer_container.stdout == ""

@@ -1,0 +1,36 @@
+name: Build Golden AMI
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # weekly, Monday 03:00 UTC
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Reuses the existing AQA self-hosted runner in account 016697166399 —
+    # attach the policy in iam/packer-golden-ami-policy.json to its
+    # instance role before enabling this workflow.
+    runs-on: [self-hosted, aqa, linux]
+    env:
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@main
+        with:
+          version: "latest"
+
+      - name: Init Packer plugins
+        run: packer init golden-ami.pkr.hcl
+
+      - name: Validate
+        run: packer validate golden-ami.pkr.hcl
+
+      - name: Build Golden AMI (amd64 + arm64)
+        run: packer build -var "ami_version=${{ github.run_number }}" golden-ami.pkr.hcl
+
+      - name: Deregister stale golden AMIs
+        run: ./scripts/cleanup-old-amis.sh
+        env:
+          KEEP_LAST_N: 3

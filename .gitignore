@@ -1,0 +1,14 @@
+# Packer
+*.pkr.vars.hcl
+manifest.json
+packer_cache/
+crash.log
+
+# Ansible
+*.retry
+
+# Ad-hoc reports pulled down by verify-lynis.sh into the repo root.
+# Reports intentionally kept for the ticket live under verification/ instead.
+/lynis-report-*.dat
+
+.DS_Store

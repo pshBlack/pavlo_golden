@@ -1,0 +1,86 @@
+- name: Install unattended-upgrades
+  apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+
+- name: Enable unattended security upgrades
+  copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Harden sshd_config
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
+    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
+    - { regexp: '^#?PubkeyAuthentication', line: 'PubkeyAuthentication yes' }
+    - { regexp: '^#?KbdInteractiveAuthentication', line: 'KbdInteractiveAuthentication no' }
+    - { regexp: '^#?X11Forwarding', line: 'X11Forwarding no' }
+  notify: restart sshd
+
+- name: Install firewall and audit packages
+  apt:
+    name:
+      - ufw
+      - auditd
+    state: present
+
+- name: Configure ufw default-deny inbound, only required ports open
+  shell: |
+    ufw default deny incoming
+    ufw default allow outgoing
+    ufw allow 22/tcp
+    ufw allow 9443/tcp
+    ufw --force enable
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Enable auditd
+  service:
+    name: auditd
+    state: started
+    enabled: true
+
+- name: Apply sysctl network hardening
+  sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - { name: net.ipv4.conf.all.accept_redirects, value: "0" }
+    - { name: net.ipv4.conf.all.send_redirects, value: "0" }
+    - { name: net.ipv4.conf.all.accept_source_route, value: "0" }
+    - { name: net.ipv4.icmp_echo_ignore_broadcasts, value: "1" }
+    - { name: net.ipv4.tcp_syncookies, value: "1" }
+    - { name: net.ipv6.conf.all.accept_redirects, value: "0" }
+
+- name: Restrictive default umask
+  lineinfile:
+    path: /etc/login.defs
+    regexp: '^UMASK'
+    line: 'UMASK           027'
+
+- name: Remove unused packages and services
+  apt:
+    name:
+      - telnet
+      - rsh-client
+      - talk
+      - nis
+      - xinetd
+    state: absent
+    purge: true
+
+- name: Autoremove leftover dependencies
+  apt:
+    autoremove: true

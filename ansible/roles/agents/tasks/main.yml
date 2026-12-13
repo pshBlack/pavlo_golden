@@ -1,0 +1,44 @@
+- name: Determine Debian package arch suffix
+  set_fact:
+    pkg_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+
+# Canonical's Ubuntu AMIs ship amazon-ssm-agent pre-installed via snap;
+# installing the .deb on top of that fails dpkg ("installed by snap, please
+# use snap to update or uninstall"). Only fall back to the .deb when snap
+# doesn't already have it.
+- name: Check whether SSM agent is already present via snap
+  command: snap list amazon-ssm-agent
+  register: ssm_snap_check
+  changed_when: false
+  failed_when: false
+
+- name: Download SSM agent package
+  get_url:
+    url: "https://s3.{{ aws_region | default('us-east-1') }}.amazonaws.com/amazon-ssm-{{ aws_region | default('us-east-1') }}/latest/debian_{{ pkg_arch }}/amazon-ssm-agent.deb"
+    dest: /tmp/amazon-ssm-agent.deb
+  when: ssm_snap_check.rc != 0
+
+- name: Install SSM agent
+  apt:
+    deb: /tmp/amazon-ssm-agent.deb
+  when: ssm_snap_check.rc != 0
+
+- name: Enable SSM agent
+  service:
+    name: amazon-ssm-agent
+    state: started
+    enabled: true
+  when: ssm_snap_check.rc != 0
+
+- name: Download CloudWatch agent package
+  get_url:
+    url: "https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/{{ pkg_arch }}/latest/amazon-cloudwatch-agent.deb"
+    dest: /tmp/amazon-cloudwatch-agent.deb
+
+- name: Install CloudWatch agent
+  apt:
+    deb: /tmp/amazon-cloudwatch-agent.deb
+# Not started here on purpose: CloudWatch agent needs a config (which
+# metrics/logs to ship) supplied per-instance, typically via an SSM
+# parameter pulled at first boot — that's a POC-launch-time concern, not
+# something to bake into the shared image.

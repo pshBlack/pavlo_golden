@@ -1,0 +1,8 @@
+- name: Build COAX Golden AMI
+  hosts: all
+  become: true
+  roles:
+    - hardening
+    - docker
+    - portainer
+    - agents
