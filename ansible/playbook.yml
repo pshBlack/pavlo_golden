@@ -1,9 +1,12 @@
 - name: Build COAX Golden AMI
   hosts: all
   become: true
+  vars:
+    cloud_provider: "aws"
   roles:
     - hardening
     - docker
     - portainer
     - agents
-      when: ansible_facts['system_vendor'] | default('') == 'Amazon EC2'
+      when: cloud_provider == "aws"
+
