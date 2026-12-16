@@ -6,3 +6,4 @@
     - docker
     - portainer
     - agents
+      when: ansible_facts['system_vendor'] | default('') == 'Amazon EC2'
