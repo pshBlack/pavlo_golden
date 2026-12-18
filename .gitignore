@@ -1,9 +1,10 @@
 # Packer
 *.pkr.vars.hcl
 manifest.json
+manifest-do.json
 packer_cache/
 crash.log
-
+ansible/inventory.ini
 # Ansible
 *.retry
 
