@@ -1,0 +1,120 @@
+- name: Remove legacy digitalocean-agent apt list if left by install.sh
+  file:
+    path: /etc/apt/sources.list.d/digitalocean-agent.list
+    state: absent
+
+- name: Ensure /etc/apt/keyrings exists
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download DigitalOcean agent GPG key
+  get_url:
+    url: https://repos.insights.digitalocean.com/sonar-agent.asc
+    dest: /etc/apt/keyrings/digitalocean-agent.asc
+    mode: "0644"
+
+- name: Add DigitalOcean do-agent apt repository
+  deb822_repository:
+    name: digitalocean-agent
+    types: deb
+    uris: https://repos.insights.digitalocean.com/apt/do-agent
+    suites: main
+    components: main
+    signed_by: /etc/apt/keyrings/digitalocean-agent.asc
+    state: present
+
+- name: Install do-agent
+  apt:
+    name: do-agent
+    state: present
+    update_cache: true
+
+
+- name: Ensure do-agent service is started
+  service:
+    name: do-agent
+    state: started
+    enabled: true
+
+- name: Configure Docker log rotation
+  copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      }
+  notify: restart docker
+
+- name: Flush handlers so Docker restarts with new log config
+  meta: flush_handlers
+
+- name: Check for existing node_exporter container
+  command: docker ps -aq -f name=^node_exporter$
+  register: node_exporter_container
+  changed_when: false
+
+- name: Run node_exporter container
+  command: >
+    docker run -d
+    --name node_exporter
+    --restart=always
+    --net=host
+    --pid=host
+    -v /:/host:ro,rslave
+    prom/node-exporter:latest
+    --path.rootfs=/host
+  when: node_exporter_container.stdout == ""
+
+- name: Check for existing cadvisor container
+  command: docker ps -aq -f name=^cadvisor$
+  register: cadvisor_container
+  changed_when: false
+
+- name: Run cAdvisor container
+  command: >
+    docker run -d
+    --name cadvisor
+    --restart=always
+    -p 8080:8080
+    -v /:/rootfs:ro
+    -v /var/run:/var/run:ro
+    -v /sys:/sys:ro
+    -v /var/lib/docker/:/var/lib/docker:ro
+    -v /dev/disk/:/dev/disk:ro
+    gcr.io/cadvisor/cadvisor:latest
+  when: cadvisor_container.stdout == ""
+
+- name: Check if swapfile exists
+  stat:
+    path: /swapfile
+  register: swapfile_stat
+
+- name: Create swapfile (2G) on servers <= 2GB RAM
+  when: ansible_memtotal_mb <= 2048 and not swapfile_stat.stat.exists
+  block:
+    - name: Allocate swapfile
+      command: fallocate -l 2G /swapfile
+
+    - name: Set swapfile permissions
+      file:
+        path: /swapfile
+        mode: "0600"
+
+    - name: Format swapfile
+      command: mkswap /swapfile
+
+    - name: Enable swapfile
+      command: swapon /swapfile
+
+    - name: Add swapfile to fstab
+      lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+        state: present
