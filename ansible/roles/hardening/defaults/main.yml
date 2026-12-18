@@ -1,0 +1,16 @@
+ufw_admin_ips:
+  - 157.245.67.12    # VPN
+  - 213.109.231.162  # Офіс
+
+ufw_admin_ports:
+  - 22
+  - 80
+  - 443
+  - 9443
+
+ufw_monitoring_ips:
+  - 165.22.93.23     # Сервер моніторингу
+
+ufw_monitoring_ports:
+  - 9100
+  - 8080

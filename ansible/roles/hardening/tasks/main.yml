@@ -1,3 +1,14 @@
+- name: Find legacy DigitalOcean apt list files
+  find:
+    paths: /etc/apt/sources.list.d
+    patterns: "*digitalocean*.list,*do-agent*"
+  register: legacy_do_repos
+
+- name: Remove legacy DigitalOcean apt list files
+  file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ legacy_do_repos.files }}"
 - name: Install unattended-upgrades
   apt:
     name: unattended-upgrades
@@ -18,7 +29,7 @@
     regexp: "{{ item.regexp }}"
     line: "{{ item.line }}"
   loop:
-    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin prohibit-password' }
     - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
     - { regexp: '^#?PubkeyAuthentication', line: 'PubkeyAuthentication yes' }
     - { regexp: '^#?KbdInteractiveAuthentication', line: 'KbdInteractiveAuthentication no' }
@@ -32,12 +43,21 @@
       - auditd
     state: present
 
-- name: Configure ufw default-deny inbound, only required ports open
+- name: Configure ufw default-deny inbound, restricted by IP
   shell: |
+    ufw --force reset
     ufw default deny incoming
     ufw default allow outgoing
-    ufw allow 22/tcp
-    ufw allow 9443/tcp
+    {% for ip in ufw_admin_ips %}
+    {% for port in ufw_admin_ports %}
+    ufw allow from {{ ip }} to any port {{ port }} proto tcp
+    {% endfor %}
+    {% endfor %}
+    {% for ip in ufw_monitoring_ips %}
+    {% for port in ufw_monitoring_ports %}
+    ufw allow from {{ ip }} to any port {{ port }} proto tcp
+    {% endfor %}
+    {% endfor %}
     ufw --force enable
   args:
     executable: /bin/bash
