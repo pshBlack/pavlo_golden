@@ -52,3 +52,4 @@
     name: ubuntu
     groups: docker
     append: true
+  when: cloud_provider == "aws"
