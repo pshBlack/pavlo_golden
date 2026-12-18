@@ -51,6 +51,7 @@ variable "ami_version" {
   default = "dev"
 }
 
+
 locals {
   build_date = formatdate("YYYY-MM-DD", timestamp())
   ami_name   = "golden-ami-ubuntu-${var.ubuntu_release}"
@@ -135,6 +136,8 @@ source "amazon-ebs" "arm64" {
   run_tags = merge(local.common_tags, { Architecture = "arm64", Name = "packer-builder-golden-ami-arm64" })
 }
 
+
+
 # Single build block, single Ansible playbook shared by both arches — this is
 # what keeps amd64/arm64 configuration bit-for-bit equivalent.
 build {
@@ -177,3 +180,4 @@ build {
     strip_path = true
   }
 }
+

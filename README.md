@@ -1,8 +1,9 @@
 # coax_infra_golden_ami
 
-Packer + Ansible code that bakes the COAX Golden AMI for POC projects:
-Ubuntu LTS, hardened, Docker Engine + Compose, Portainer CE — amd64 and
-arm64, built from the same playbook so both architectures stay equivalent.
+Packer + Ansible code that bakes COAX Golden images for POC projects:
+Ubuntu LTS, hardened, Docker Engine + Compose, Portainer CE — AWS AMIs (amd64 and
+arm64) and DigitalOcean snapshots, built from the same playbook so environments
+stay equivalent.
 
 Ticket: [DO] Create new Golden AMI for POC projects.
 
@@ -10,14 +11,18 @@ Ticket: [DO] Create new Golden AMI for POC projects.
 
 ```text
 coax_infra_golden_ami/
-├── golden-ami.pkr.hcl          # Packer sources (amd64 + arm64) + shared build block
+├── golden-ami.pkr.hcl          # Packer sources (AWS amd64 + arm64) + shared build block
+├── golden-do.pkr.hcl           # Packer source & build for DigitalOcean snapshot
 ├── ansible/
 │   ├── playbook.yml
 │   └── roles/
-│       ├── hardening/          # unattended-upgrades, SSH, ufw, auditd, sysctl, umask
+│       ├── hardening/          # unattended-upgrades, SSH, ufw (IP-restricted), auditd, sysctl, umask
 │       ├── docker/             # Docker Engine + Compose plugin (official apt repo, not snap)
 │       ├── portainer/          # Portainer CE container, named volume, restart=always
-│       └── agents/             # SSM agent + CloudWatch agent
+│       ├── agents/             # AWS only: SSM agent + CloudWatch agent
+│       └── do_agents/          # DO only: droplet-agent, do-agent, node_exporter, cAdvisor, Docker log rotation, swap
+├── docs/
+│   └── inventory.md            # Server checklist verification results & commands
 ├── scripts/
 │   ├── verify-lynis.sh         # Phase 3: run lynis on a launched test instance, pull the report
 │   └── cleanup-old-amis.sh     # Phase 4: deregister stale golden AMIs + snapshots
@@ -65,6 +70,75 @@ packer build -var "ubuntu_release=24.04" -var "ubuntu_codename=noble" golden-ami
 
 Output: one AMI per architecture, tagged `Type=golden-ami`, `Architecture`,
 `Owner`, `BaseOS`, `BuildDate`, `Version`.
+
+## DigitalOcean Snapshot Build
+
+DigitalOcean snapshots are built from [`golden-do.pkr.hcl`](golden-do.pkr.hcl)
+using the same [`ansible/playbook.yml`](ansible/playbook.yml) with
+`cloud_provider=digitalocean` (which skips AWS `agents` and applies `do_agents`).
+
+### Prerequisites
+
+1. Create a DigitalOcean Personal Access Token (**API → Tokens → Generate New Token**)
+   with permissions to create/delete droplets, SSH keys, and snapshots.
+2. Export the token as an environment variable (never commit it):
+
+   ```bash
+   export DIGITALOCEAN_TOKEN="your_do_token"
+   ```
+
+3. **Connect to the VPN** before running `packer build`. Once `hardening`
+   configures `ufw`, SSH (`22`), HTTP/HTTPS (`80`, `443`), and Portainer (`9443`)
+   are restricted to the VPN and office IPs, while `9100`/`8080` are restricted to
+   the monitoring server.
+
+### Build the snapshot
+
+```bash
+packer init golden-do.pkr.hcl
+packer validate golden-do.pkr.hcl
+packer build golden-do.pkr.hcl
+```
+
+This provisions a temporary `s-1vcpu-1gb` Ubuntu 24.04 x64 droplet in `fra1`,
+runs Ansible, cleans `machine-id` and SSH host keys, and saves a snapshot named
+`golden-do-ubuntu-24.04-<YYYY-MM-DD-hhmm>`.
+
+### Create a Droplet from the snapshot
+
+#### Option 1: DigitalOcean Console
+
+1. Go to **Create → Droplets**.
+2. Under **Choose an image**, open **Snapshots** and select `golden-do-ubuntu-24.04-<date>`.
+3. Choose region **Frankfurt (FRA1)** and size **Basic → Regular → $6/mo (`s-1vcpu-1gb`)**.
+4. Under **Authentication**, select your SSH key (do not enable password auth).
+5. Leave **Monitoring** unchecked (`do-agent` and `droplet-agent` are already baked into the snapshot).
+6. Add hostname and tag `owner-<your-name>`, then click **Create Droplet**.
+
+#### Option 2: `doctl` CLI
+
+1. Find the snapshot ID:
+
+   ```bash
+   doctl compute snapshot list
+   ```
+
+2. Create a Droplet from it:
+
+   ```bash
+   doctl compute droplet create <name>-test \
+     --region fra1 \
+     --size s-1vcpu-1gb \
+     --image <snapshot-id> \
+     --ssh-keys <ssh-key-fingerprint> \
+     --tag-names owner-<name>
+   ```
+
+3. Connect with VPN enabled:
+
+   ```bash
+   ssh root@<droplet-ip>
+   ```
 
 ## Verify (Phase 3)
 
