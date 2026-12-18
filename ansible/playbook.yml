@@ -7,6 +7,7 @@
     - hardening
     - docker
     - portainer
-    - agents
+    - role: agents
       when: cloud_provider == "aws"
-
+    - role: do_agent
+      when: cloud_provider == "digitalocean"
